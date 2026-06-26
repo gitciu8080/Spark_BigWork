@@ -1,0 +1,14 @@
+# 运行时数据
+HDFS/
+data/
+
+# IDE
+.idea/
+*.iml
+
+# Maven
+target/
+*.class
+
+# Docker
+*.log

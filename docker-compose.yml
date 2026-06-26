@@ -1,0 +1,199 @@
+# ============================================================
+# 大数据实训环境 - Docker Compose 总编排
+# 包含: Hadoop(3节点) + ZooKeeper(3节点) + Kafka + Spark(on YARN) + Redis + MySQL
+# ============================================================
+
+networks:
+  bigdata-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${SUBNET}
+
+services:
+  # ==================== Hadoop 集群 ====================
+  hadoop-namenode:
+    build: ./hadoop
+    container_name: hadoop-namenode
+    hostname: hadoop-namenode
+    environment:
+      - SERVICE_ROLE=namenode
+    ports:
+      - "9870:9870"   # HDFS Web UI
+      - "8088:8088"   # YARN Web UI
+      - "9000:9000"   # HDFS RPC
+    volumes:
+      - ./HDFS/namenode:/hadoop/dfs/name
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+      - ./config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ./config/hadoop/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml
+      - ./config/hadoop/workers:/opt/hadoop/etc/hadoop/workers
+    networks:
+      bigdata-net:
+        ipv4_address: ${HADOOP_NAMENODE_IP}
+    restart: unless-stopped
+
+  hadoop-datanode1:
+    build: ./hadoop
+    container_name: hadoop-datanode1
+    hostname: hadoop-datanode1
+    environment:
+      - SERVICE_ROLE=datanode
+    volumes:
+      - ./HDFS/datanode1:/hadoop/dfs/data
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+      - ./config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ./config/hadoop/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml
+      - ./config/hadoop/workers:/opt/hadoop/etc/hadoop/workers
+    depends_on:
+      - hadoop-namenode
+    networks:
+      bigdata-net:
+        ipv4_address: ${HADOOP_DATANODE1_IP}
+    restart: unless-stopped
+
+  hadoop-datanode2:
+    build: ./hadoop
+    container_name: hadoop-datanode2
+    hostname: hadoop-datanode2
+    environment:
+      - SERVICE_ROLE=datanode
+    volumes:
+      - ./HDFS/datanode2:/hadoop/dfs/data
+      - ./config/hadoop/core-site.xml:/opt/hadoop/etc/hadoop/core-site.xml
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop/etc/hadoop/hdfs-site.xml
+      - ./config/hadoop/yarn-site.xml:/opt/hadoop/etc/hadoop/yarn-site.xml
+      - ./config/hadoop/mapred-site.xml:/opt/hadoop/etc/hadoop/mapred-site.xml
+      - ./config/hadoop/workers:/opt/hadoop/etc/hadoop/workers
+    depends_on:
+      - hadoop-namenode
+    networks:
+      bigdata-net:
+        ipv4_address: ${HADOOP_DATANODE2_IP}
+    restart: unless-stopped
+
+  # ==================== ZooKeeper 集群 ====================
+  zookeeper1:
+    build: ./zookeeper
+    container_name: zookeeper1
+    hostname: zookeeper1
+    environment:
+      - ZK_MYID=1
+    ports:
+      - "2181:2181"
+    volumes:
+      - ./data/zookeeper/zk1:/data/zookeeper
+      - ./config/zookeeper/zoo.cfg:/opt/zookeeper/conf/zoo.cfg
+    networks:
+      bigdata-net:
+        ipv4_address: ${ZOOKEEPER1_IP}
+    restart: unless-stopped
+
+  zookeeper2:
+    build: ./zookeeper
+    container_name: zookeeper2
+    hostname: zookeeper2
+    environment:
+      - ZK_MYID=2
+    volumes:
+      - ./data/zookeeper/zk2:/data/zookeeper
+      - ./config/zookeeper/zoo2.cfg:/opt/zookeeper/conf/zoo.cfg
+    networks:
+      bigdata-net:
+        ipv4_address: ${ZOOKEEPER2_IP}
+    restart: unless-stopped
+
+  zookeeper3:
+    build: ./zookeeper
+    container_name: zookeeper3
+    hostname: zookeeper3
+    environment:
+      - ZK_MYID=3
+    volumes:
+      - ./data/zookeeper/zk3:/data/zookeeper
+      - ./config/zookeeper/zoo3.cfg:/opt/zookeeper/conf/zoo.cfg
+    networks:
+      bigdata-net:
+        ipv4_address: ${ZOOKEEPER3_IP}
+    restart: unless-stopped
+
+  # ==================== Kafka ====================
+  kafka:
+    build: ./kafka
+    container_name: kafka
+    hostname: kafka
+    environment:
+      - ZK_CONNECT=zookeeper1:2181,zookeeper2:2181,zookeeper3:2181
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+    ports:
+      - "${KAFKA_PORT}:9092"
+    volumes:
+      - ./data/kafka:/data/kafka
+      - ./config/kafka/server.properties:/opt/kafka/config/server.properties
+    depends_on:
+      - zookeeper1
+      - zookeeper2
+      - zookeeper3
+    networks:
+      bigdata-net:
+        ipv4_address: ${KAFKA_IP}
+    restart: unless-stopped
+
+  # ==================== Spark Client (on YARN) ====================
+  spark-client:
+    build: ./spark
+    container_name: spark-client
+    hostname: spark-client
+    volumes:
+      - ./config/hadoop/core-site.xml:/opt/hadoop-config/core-site.xml
+      - ./config/hadoop/hdfs-site.xml:/opt/hadoop-config/hdfs-site.xml
+      - ./config/hadoop/yarn-site.xml:/opt/hadoop-config/yarn-site.xml
+      - ./config/hadoop/mapred-site.xml:/opt/hadoop-config/mapred-site.xml
+      - ./config/spark/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf
+      - ./config/spark/spark-env.sh:/opt/spark/conf/spark-env.sh
+    depends_on:
+      - hadoop-namenode
+      - hadoop-datanode1
+      - hadoop-datanode2
+    networks:
+      bigdata-net:
+        ipv4_address: ${SPARK_IP}
+    restart: unless-stopped
+
+  # ==================== Redis ====================
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    hostname: redis
+    ports:
+      - "${REDIS_PORT}:6379"
+    volumes:
+      - ./data/redis:/data
+      - ./config/redis/redis.conf:/usr/local/etc/redis/redis.conf
+    command: redis-server /usr/local/etc/redis/redis.conf
+    networks:
+      bigdata-net:
+        ipv4_address: ${REDIS_IP}
+    restart: unless-stopped
+
+  # ==================== MySQL ====================
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    hostname: mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+    ports:
+      - "${MYSQL_PORT}:3306"
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+      - ./config/mysql/my.cnf:/etc/mysql/conf.d/my.cnf
+    networks:
+      bigdata-net:
+        ipv4_address: ${MYSQL_IP}
+    restart: unless-stopped
